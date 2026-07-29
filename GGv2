@@ -1,0 +1,249 @@
+-- โหลด Rayfield UI Library
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
+-- สร้างหน้าต่างหลักของ UI
+local Window = Rayfield:CreateWindow({
+   Name = "ระบบโปรแกรมเสริมครบวงจร",
+   LoadingTitle = "กำลังโหลดระบบเสริม...",
+   LoadingSubtitle = "โดย AI Collaborator",
+   ConfigurationSaving = {
+      Enabled = false,
+   },
+   KeySystem = false,
+})
+
+-- สร้าง Tabs
+local MainTab = Window:CreateTab("ฟังก์ชันหลัก", 4483362458)
+local VisualTab = Window:CreateTab("มองเห็น (ESP)", 4483362458)
+local TeleportTab = Window:CreateTab("วาป & โลก", 4483362458)
+
+-- ตัวแปรควบคุมสถานะ
+local isTrolling = false
+local espEnabled = false
+local aimbotEnabled = false
+local fullbrightEnabled = false
+local espBoxes = {}
+
+-- ==================== TAB 1: ฟังก์ชันหลัก ====================
+local MainSection = MainTab:CreateSection("ฟังก์ชันแกล้งคน & ต่อสู้")
+
+-- 1. วาปดีดคนทั้งแมพ (Troll Fling)
+local function startFling()
+    task.spawn(function()
+        local player = game.Players.LocalPlayer
+        while isTrolling do
+            task.wait()
+            pcall(function()
+                local character = player.Character
+                local humanoidRootPart = character and character:FindFirstChild("HumanoidRootPart")
+                if humanoidRootPart then
+                    for _, targetPlayer in ipairs(game.Players:GetPlayers()) do
+                        if targetPlayer ~= player and targetPlayer.Character then
+                            local targetRootPart = targetPlayer.Character:FindFirstChild("HumanoidRootPart")
+                            local targetHumanoid = targetPlayer.Character:FindFirstChild("Humanoid")
+                            if targetRootPart and targetHumanoid and targetHumanoid.Health > 0 then
+                                if not isTrolling then break end
+                                humanoidRootPart.CFrame = targetRootPart.CFrame
+                                local bodyAngularVelocity = Instance.new("BodyAngularVelocity")
+                                bodyAngularVelocity.AngularVelocity = Vector3.new(99999, 99999, 99999)
+                                bodyAngularVelocity.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+                                bodyAngularVelocity.Parent = humanoidRootPart
+                                task.wait(0.1)
+                                bodyAngularVelocity:Destroy()
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+    end)
+end
+
+MainTab:CreateToggle({
+   Name = "วาปดีดคนทั้งแมพ (Troll Fling)",
+   CurrentValue = false,
+   Flag = "TrollToggle",
+   Callback = function(Value)
+      isTrolling = Value
+      if Value then startFling() end
+   end,
+})
+
+-- 2. ล็อคหัวผู้เล่น (Aimbot Head Lock)
+MainTab:CreateToggle({
+   Name = "ล็อคหัวผู้เล่น (Aimbot Head)",
+   CurrentValue = false,
+   Flag = "AimbotToggle",
+   Callback = function(Value)
+      aimbotEnabled = Value
+   end,
+})
+
+game:GetService("RunService").RenderStepped:Connect(function()
+    if aimbotEnabled then
+        pcall(function()
+            local player = game.Players.LocalPlayer
+            local camera = workspace.CurrentCamera
+            local nearestTarget = nil
+            local shortestDistance = math.huge
+
+            for _, targetPlayer in ipairs(game.Players:GetPlayers()) do
+                if targetPlayer ~= player and targetPlayer.Character then
+                    local head = targetPlayer.Character:FindFirstChild("Head")
+                    local humanoid = targetPlayer.Character:FindFirstChild("Humanoid")
+                    if head and humanoid and humanoid.Health > 0 then
+                        local screenPoint, onScreen = camera:WorldToViewportPoint(head.Position)
+                        if onScreen then
+                            local mouse = player:GetMouse()
+                            local distance = (Vector2.new(mouse.X, mouse.Y) - Vector2.new(screenPoint.X, screenPoint.Y)).Magnitude
+                            if distance < shortestDistance then
+                                shortestDistance = distance
+                                nearestTarget = head
+                            end
+                        end
+                    end
+                end
+            end
+
+            if nearestTarget then
+                camera.CFrame = CFrame.new(camera.CFrame.Position, nearestTarget.Position)
+            end
+        end)
+    end
+end)
+
+-- 3. เสกของในแมพ (จำลองระบบ Client-side Give Item / Tool Spawner พื้นฐาน)
+MainTab:CreateButton({
+   Name = "เสกของเบื้องต้นเข้ากระเป๋า",
+   Callback = function()
+      pcall(function()
+          -- ค้นหา Tool ที่มีอยู่ในเกมมาโคลนใส่กระเป๋าผู้เล่น
+          for _, item in ipairs(game.ReplicatedStorage:GetDescendants()) do
+              if item:IsA("Tool") then
+                  local clone = item:Clone()
+                  clone.Parent = game.Players.LocalPlayer.Backpack
+              end
+          end
+      end)
+      Rayfield:Notify({
+         Title = "เสกไอเทมสำเร็จ",
+         Content = "ดึงไอเทมจากระบบเกมใส่กระเป๋าแล้ว!",
+         Duration = 3,
+         Image = 4483362458,
+      })
+   end,
+})
+
+
+-- ==================== TAB 2: มองเห็น (ESP) ====================
+local VisualSection = VisualTab:CreateSection("ระบบมองทะลุกำแพง & แสงสว่าง")
+
+-- 4. ESP + ทะลุกำแพง (Highlight / Box ESP)
+VisualTab:CreateToggle({
+   Name = "ESP ผู้เล่น (มองทะลุกำแพง)",
+   CurrentValue = false,
+   Flag = "ESPToggle",
+   Callback = function(Value)
+      espEnabled = Value
+      if not espEnabled then
+          for _, highlight in pairs(espBoxes) do
+              if highlight then highlight:Destroy() end
+          end
+          espBoxes = {}
+      end
+   end,
+})
+
+task.spawn(function()
+    while true do
+        task.wait(1)
+        if espEnabled then
+            pcall(function()
+                for _, player in ipairs(game.Players:GetPlayers()) do
+                    if player ~= game.Players.LocalPlayer and player.Character then
+                        if not player.Character:FindFirstChild("ESP_Highlight") then
+                            local highlight = Instance.new("Highlight")
+                            highlight.Name = "ESP_Highlight"
+                            highlight.Adornee = player.Character
+                            highlight.Parent = player.Character
+                            highlight.FillColor = Color3.fromRGB(255, 0, 0)
+                            highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+                            highlight.FillTransparency = 0.5
+                            table.insert(espBoxes, highlight)
+                        end
+                    end
+                end
+            end)
+        end
+    end
+end)
+
+-- 5. แมพสว่าง (Fullbright)
+VisualTab:CreateToggle({
+   Name = "แมพสว่างรอบทิศทาง (Fullbright)",
+   CurrentValue = false,
+   Flag = "FullbrightToggle",
+   Callback = function(Value)
+      fullbrightEnabled = Value
+      local lighting = game:GetService("Lighting")
+      if Value then
+          lighting.Brightness = 2
+          lighting.ClockTime = 14
+          lighting.GlobalShadows = false
+          lighting.FogEnd = 100000
+      else
+          lighting.Brightness = 1
+          lighting.GlobalShadows = true
+      end
+   end,
+})
+
+
+-- ==================== TAB 3: วาป & โลก ====================
+local TPSection = TeleportTab:CreateSection("ระบบเคลื่อนย้าย")
+
+-- 6. วาปไปหาผู้เล่นอื่น
+local selectedPlayerToTP = nil
+local playerNames = {}
+
+for _, p in ipairs(game.Players:GetPlayers()) do
+    if p ~= game.Players.LocalPlayer then
+        table.insert(playerNames, p.Name)
+    end
+end
+
+game.Players.PlayerAdded:Connect(function(p)
+    table.insert(playerNames, p.Name)
+end)
+
+TeleportTab:CreateDropdown({
+   Name = "เลือกผู้เล่นเพื่อวาปหา",
+   Options = playerNames,
+   CurrentOption = "",
+   Flag = "TPDropdown",
+   Callback = function(Option)
+      selectedPlayerToTP = Option
+   end,
+})
+
+TeleportTab:CreateButton({
+   Name = "ยืนยันวาปไปหาผู้เล่นที่เลือก",
+   Callback = function()
+      pcall(function()
+          if selectedPlayerToTP then
+              local target = game.Players:FindFirstChild(selectedPlayerToTP)
+              if target and target.Character and target.Character:FindFirstChild("HumanoidRootPart") then
+                  game.Players.LocalPlayer.Character.HumanoidRootPart.CFrame = target.Character.HumanoidRootPart.CFrame
+              end
+          end
+      end)
+   end,
+})
+
+-- แจ้งเตือนโหลดสำเร็จ
+Rayfield:Notify({
+   Title = "อัปเดตระบบสำเร็จ",
+   Content = "เพิ่มฟังก์ชัน ESP, Aimbot, Fullbright และ Teleport เรียบร้อย!",
+   Duration = 5,
+   Image = 4483362458,
+})
